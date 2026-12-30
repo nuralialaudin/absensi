@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Absensi Edge</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#1f6feb">
+  <link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/css/app.css">
+</head>
+<body>
+  <main class="auth-page">
+    <div class="auth-card">
+      <div class="brand">
+        <span class="brand-logo" aria-hidden="true">A</span>
+        <h1>Absensi Edge</h1>
+        <p id="redirectMessage">Mengalihkan...</p>
+      </div>
+    </div>
+  </main>
+  <script>
+    // Arahkan ke halaman absensi bila sudah login, atau ke login bila belum
+    const hasToken = Boolean(localStorage.getItem('absensi_token'));
+    window.location.replace(hasToken ? 'attendance.html' : 'login.html');
+  </script>
+</body>
+</html>

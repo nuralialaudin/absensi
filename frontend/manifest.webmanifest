@@ -1,0 +1,26 @@
+{
+  "name": "Absensi Edge",
+  "short_name": "Absensi",
+  "description": "Aplikasi absensi berbasis lokasi dan verifikasi wajah",
+  "lang": "id",
+  "start_url": "./attendance.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f2f5f9",
+  "theme_color": "#1f6feb",
+  "icons": [
+    {
+      "src": "assets/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icons/icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

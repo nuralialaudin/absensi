@@ -1,0 +1,478 @@
+PANDUAN DEPLOY LENGKAP: LOCAL -> GITHUB -> SERVER HOSTING
+Aplikasi Absensi (Backend Laravel 12 + Frontend PWA statis)
+
+==================================================
+0. GAMBARAN SINGKAT
+==================================================
+- Backend: Laravel 12, PHP 8.2+, MySQL 8.
+- Frontend: HTML/CSS/JS statis + PWA, build Vite menulis file ke frontend/assets/attendance-app.
+- Semua lalu lintas produksi wajib HTTPS.
+- Rekomendasi server: VPS Linux (Ubuntu 22.04/24.04) dengan akses SSH.
+  Hosting shared tanpa SSH/Composer/PHP-FPM tidak cocok untuk backend ini.
+
+==================================================
+1. PERSIAPAN KOMPUTER LOKAL
+==================================================
+1.1. Pastikan alat terpasang:
+- Git
+- PHP 8.2+
+- Composer 2
+- Node.js 20+ dan npm
+- MySQL client (opsional, untuk uji lokal)
+
+1.2. Uji backend lokal:
+cd backend
+composer install
+cp .env.example .env
+php artisan key:generate
+php artisan migrate
+php artisan serve
+
+1.3. Uji frontend lokal:
+cd frontend
+npm ci
+npm run build
+npm run dev
+
+Catatan:
+- `npm run build` menjalankan typecheck lalu Vite.
+- Hasil build tersimpan di `frontend/assets/attendance-app/`.
+- Jangan commit folder `node_modules/` dan `vendor/`.
+
+==================================================
+2. FILE YANG TIDAK BOLEH DI-COMMIT
+==================================================
+Buat file `.gitignore` di root project (jika belum ada) dengan isi minimal:
+
+# Dependensi
+node_modules/
+vendor/
+frontend/node_modules/
+backend/vendor/
+
+# Environment dan rahasia
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+!backend/.env.production.example
+
+# Build sementara
+frontend/dist/
+*.log
+
+# Laravel runtime
+backend/storage/*.key
+backend/bootstrap/cache/*.php
+backend/public/storage
+
+# Sistem
+.DS_Store
+Thumbs.db
+
+Catatan:
+- `frontend/assets/attendance-app/` boleh di-commit karena dipakai server statis.
+- Simpan `.env` produksi hanya di server, jangan di GitHub.
+
+==================================================
+3. KONFIGURASI ENV LOKAL
+==================================================
+Backend lokal `backend/.env` minimal:
+APP_ENV=local
+APP_DEBUG=true
+APP_KEY=(hasil key:generate)
+APP_URL=http://127.0.0.1:8000
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=absensi_local
+DB_USERNAME=root
+DB_PASSWORD=
+
+Frontend lokal:
+- Buka halaman login, lalu "Pengaturan server".
+- Isi `http://127.0.0.1:8000/api` untuk uji lokal.
+
+==================================================
+4. BUILD FRONTEND SEBELUM PUSH
+==================================================
+cd frontend
+npm ci
+npm run build
+
+Periksa:
+- `frontend/assets/attendance-app/attendance-app.js`
+- `frontend/assets/attendance-app/attendance-app.css`
+- Service worker `frontend/sw.js`
+
+Jika ada perubahan aset, naikkan versi cache di `sw.js` bila perlu.
+
+==================================================
+5. BUAT REPOSITORY GITHUB
+==================================================
+5.1. Buat repository baru di GitHub (private disarankan).
+5.2. Di folder project lokal:
+git init
+git branch -M main
+git add .
+git status
+git commit -m "Initial deploy-ready version"
+git remote add origin https://github.com/USERNAME/REPO.git
+git push -u origin main
+
+5.3. Jika sudah ada repository, cukup:
+git add .
+git commit -m "Prepare production deploy"
+git push origin main
+
+5.4. Pastikan file rahasia tidak ikut:
+git ls-files | grep "\.env$"
+Jika ada, hapus dari index (jangan hapus file lokal):
+git rm --cached backend/.env
+git commit -m "Remove env from repository"
+git push origin main
+
+==================================================
+6. SIAPKAN SERVER VPS (UBUNTU)
+==================================================
+6.1. Login SSH:
+ssh user@IP_SERVER
+
+6.2. Install paket dasar:
+sudo apt update
+sudo apt install -y git curl unzip nginx mysql-server certbot python3-certbot-nginx
+
+6.3. Install PHP 8.2 dan ekstensi:
+sudo apt install -y php8.2-fpm php8.2-cli php8.2-mysql php8.2-mbstring php8.2-xml php8.2-curl php8.2-zip php8.2-gd php8.2-bcmath php8.2-intl
+
+6.4. Install Composer:
+curl -sS https://getcomposer.org/installer | php
+sudo mv composer.phar /usr/local/bin/composer
+
+6.5. Buat database MySQL:
+sudo mysql
+CREATE DATABASE absensi_prod CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER 'absensi_user'@'localhost' IDENTIFIED BY 'GANTI_PASSWORD_KUAT';
+GRANT ALL PRIVILEGES ON absensi_prod.* TO 'absensi_user'@'localhost';
+FLUSH PRIVILEGES;
+EXIT;
+
+==================================================
+7. CLONE DARI GITHUB KE SERVER
+==================================================
+sudo mkdir -p /var/www/absensi
+sudo chown -R $USER:$USER /var/www/absensi
+cd /var/www/absensi
+git clone https://github.com/USERNAME/REPO.git .
+
+Jika repository private, gunakan SSH key atau personal access token.
+
+==================================================
+8. DEPLOY BACKEND DI SERVER
+==================================================
+cd /var/www/absensi/backend
+
+8.1. Install dependensi PHP:
+composer install --no-dev --optimize-autoloader
+
+8.2. Siapkan env produksi:
+cp .env.production.example .env
+nano .env
+
+Isi minimal:
+APP_ENV=production
+APP_DEBUG=false
+APP_KEY=
+APP_URL=https://api.absensi.example.com
+APP_FORCE_HTTPS=true
+TRUSTED_PROXIES=
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=absensi_prod
+DB_USERNAME=absensi_user
+DB_PASSWORD=GANTI_PASSWORD_KUAT
+MAIL_MAILER=smtp
+MAIL_HOST=...
+MAIL_PORT=...
+MAIL_USERNAME=...
+MAIL_PASSWORD=...
+MAIL_FROM_ADDRESS=...
+MAIL_FROM_NAME="Absensi"
+FRONTEND_URL=https://absensi.example.com
+CORS_ALLOWED_ORIGINS=https://absensi.example.com
+HRIS_API_KEY=STRING_ACAK_PANJANG
+
+8.3. Generate key dan migrasi:
+php artisan key:generate --force
+php artisan migrate --force
+php artisan db:seed --force
+php artisan storage:link
+
+8.4. Buat admin pertama:
+php artisan absensi:create-admin admin@example.com
+# ikuti prompt password, atau gunakan opsi --password
+
+8.5. Optimasi cache:
+php artisan config:cache
+php artisan route:cache
+php artisan view:cache
+
+8.6. Izin folder:
+sudo chown -R www-data:www-data storage bootstrap/cache
+sudo chmod -R 775 storage bootstrap/cache
+
+Catatan:
+- Jangan beri akses tulis ke folder `public/`.
+- Simpan `APP_KEY` dan `.env` di tempat aman.
+
+==================================================
+9. DEPLOY FRONTEND DI SERVER
+==================================================
+Frontend adalah file statis. Salin folder frontend ke web root.
+
+sudo mkdir -p /var/www/absensi/frontend
+sudo rsync -av --delete \
+  --exclude node_modules \
+  --exclude 'package*.json' \
+  --exclude README.md \
+  /var/www/absensi/frontend/ /var/www/absensi/frontend/
+
+Jika build sudah dilakukan lokal dan ikut ter-push, folder `assets/attendance-app/` sudah ada.
+Jika ingin build di server:
+cd /var/www/absensi/frontend
+npm ci
+npm run build
+
+Atur alamat API di aplikasi:
+- Buka halaman login.
+- Masuk "Pengaturan server".
+- Isi `https://api.absensi.example.com/api`.
+Atau satukan domain dengan proxy `/api` (lihat bagian nginx).
+
+==================================================
+10. KONFIGURASI NGINX
+==================================================
+10.1. Backend (api.absensi.example.com):
+Buat file `/etc/nginx/sites-available/absensi-api`:
+
+server {
+    listen 80;
+    server_name api.absensi.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name api.absensi.example.com;
+
+    ssl_certificate /etc/letsencrypt/live/api.absensi.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/api.absensi.example.com/privkey.pem;
+
+    root /var/www/absensi/backend/public;
+    index index.php;
+    client_max_body_size 8m;
+
+    location / {
+        try_files $uri $uri/ /index.php?$query_string;
+    }
+
+    location ~ \.php$ {
+        include fastcgi_params;
+        fastcgi_pass unix:/run/php/php8.2-fpm.sock;
+        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+        fastcgi_param HTTPS on;
+    }
+
+    location ~ /\.(?!well-known) {
+        deny all;
+    }
+}
+
+10.2. Frontend (absensi.example.com):
+Buat file `/etc/nginx/sites-available/absensi-web`:
+
+server {
+    listen 80;
+    server_name absensi.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name absensi.example.com;
+
+    ssl_certificate /etc/letsencrypt/live/absensi.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/absensi.example.com/privkey.pem;
+
+    root /var/www/absensi/frontend;
+    index index.html;
+
+    location = /sw.js {
+        add_header Cache-Control "no-cache";
+    }
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    # Opsional: satukan API di domain frontend
+    location /api/ {
+        proxy_pass https://api.absensi.example.com/api/;
+        proxy_set_header Host api.absensi.example.com;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+}
+
+10.3. Aktifkan site:
+sudo ln -s /etc/nginx/sites-available/absensi-api /etc/nginx/sites-enabled/
+sudo ln -s /etc/nginx/sites-available/absensi-web /etc/nginx/sites-enabled/
+sudo nginx -t
+sudo systemctl reload nginx
+
+==================================================
+11. SSL DENGAN CERTBOT
+==================================================
+sudo certbot --nginx -d api.absensi.example.com -d absensi.example.com
+
+Periksa perpanjangan otomatis:
+sudo certbot renew --dry-run
+
+==================================================
+12. QUEUE DAN CRON (JIKA DIPAKAI)
+==================================================
+12.1. Cron Laravel:
+crontab -e
+Tambahkan:
+* * * * * cd /var/www/absensi/backend && php artisan schedule:run >> /dev/null 2>&1
+
+12.2. Queue worker (jika ada job):
+sudo apt install -y supervisor
+Buat `/etc/supervisor/conf.d/absensi-worker.conf`:
+
+[program:absensi-worker]
+process_name=%(program_name)s_%(process_num)02d
+command=php /var/www/absensi/backend/artisan queue:work --sleep=3 --tries=3 --max-time=3600
+autostart=true
+autorestart=true
+stopasgroup=true
+killasgroup=true
+user=www-data
+numprocs=1
+redirect_stderr=true
+stdout_logfile=/var/log/absensi-worker.log
+
+sudo supervisorctl reread
+sudo supervisorctl update
+sudo supervisorctl start absensi-worker:*
+
+==================================================
+13. VERIFIKASI SETELAH DEPLOY
+==================================================
+1. Backend health:
+curl -i https://api.absensi.example.com/up
+Harapan: 200.
+
+2. Paksa HTTPS:
+curl -i http://api.absensi.example.com/api/hris/employees
+Harapan: 403 "Koneksi harus menggunakan HTTPS." (jika APP_FORCE_HTTPS=true).
+
+3. HRIS API key:
+curl -i https://api.absensi.example.com/api/hris/employees
+Harapan: 401 "API Key tidak valid."
+curl -i -H "X-API-Key: NILAI_HRIS_API_KEY" https://api.absensi.example.com/api/hris/employees
+Harapan: 200.
+
+4. Login admin di frontend HTTPS.
+5. Buat lokasi dan karyawan dari panel admin.
+6. Uji email undangan dan aktivasi akun.
+7. Di ponsel: izin kamera dan GPS muncul.
+8. Pendaftaran wajah 3 pose berhasil.
+9. Check-in/check-out berhasil.
+10. Riwayat tampil.
+11. PWA bisa dipasang ke layar utama.
+12. Ekspor CSV terunduh dan terbuka di Excel.
+13. Uji 2FA jika diaktifkan.
+
+==================================================
+14. PEMBARUAN APLIKASI (UPDATE)
+==================================================
+cd /var/www/absensi
+git pull origin main
+
+Backend:
+cd backend
+composer install --no-dev --optimize-autoloader
+php artisan migrate --force
+php artisan config:cache
+php artisan route:cache
+php artisan view:cache
+
+Frontend (jika build di server):
+cd /var/www/absensi/frontend
+npm ci
+npm run build
+
+Atau jika build dilakukan lokal:
+- push hasil build `frontend/assets/attendance-app/`
+- lalu `git pull` di server.
+- naikkan versi cache di `sw.js` bila perlu.
+
+Reload:
+sudo systemctl reload php8.2-fpm
+sudo systemctl reload nginx
+
+==================================================
+15. ROLLBACK
+==================================================
+15.1. Lihat commit terakhir:
+cd /var/www/absensi
+git log --oneline -5
+
+15.2. Kembali ke commit sebelumnya:
+git checkout COMMIT_HASH
+
+15.3. Jalankan ulang migrasi jika perlu:
+cd backend
+php artisan migrate:rollback --step=1
+php artisan config:cache
+php artisan route:cache
+php artisan view:cache
+
+15.4. Reload service:
+sudo systemctl reload php8.2-fpm
+sudo systemctl reload nginx
+
+Catatan:
+- Backup database sebelum rollback.
+- Jangan hapus `storage/app/` saat rollback.
+
+==================================================
+16. BACKUP RUTIN
+==================================================
+16.1. Database:
+mysqldump -u absensi_user -p absensi_prod > backup_$(date +%F).sql
+
+16.2. File:
+tar -czf storage_backup_$(date +%F).tar.gz /var/www/absensi/backend/storage/app
+
+16.3. Simpan `.env` dan `APP_KEY` di tempat aman.
+Kehilangan `APP_KEY` membuat data terenkripsi (embedding wajah, secret 2FA) tidak bisa dibaca.
+
+==================================================
+17. TROUBLESHOOTING SINGKAT
+==================================================
+- 502 Bad Gateway: cek PHP-FPM berjalan dan socket path benar.
+- 403 HTTPS: cek `APP_FORCE_HTTPS`, `TRUSTED_PROXIES`, dan header `X-Forwarded-Proto`.
+- CORS error: pastikan origin frontend ada di `CORS_ALLOWED_ORIGINS`.
+- Kamera/GPS tidak muncul: pastikan akses via HTTPS atau localhost.
+- Build frontend gagal: jalankan `npm ci` lalu `npm run build`, cek error TypeScript.
+- Foto/face data tidak tersimpan: cek izin `storage/` dan `bootstrap/cache/`.
+
+==================================================
+SELESAI
+==================================================
+"
